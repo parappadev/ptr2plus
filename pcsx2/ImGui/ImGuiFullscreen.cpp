@@ -144,7 +144,7 @@ namespace ImGuiFullscreen
 	static bool s_has_hovered_menu_item = false;
 	static bool s_rendered_menu_item_border = false;
 
-	static std::vector<std::pair<int, float>> hovered_items_dict; //imguiID, opacity
+	static std::vector<std::tuple<int, float, double>> hovered_items_dict; //imguiID, opacity
 
 	struct FileSelectorItem
 	{
@@ -1446,33 +1446,50 @@ bool ImGuiFullscreen::MenuButtonFrame(
 		pressed = ImGui::ButtonBehavior(*bb, id, hovered, &held, flags);
 
 		ImGuiIO& io = ImGui::GetIO();
+		ImGuiContext& g = *GImGui;
+
 		float deltaTime = io.DeltaTime;
 		bool was_hovered = false;
 		int cur_ID = ImGui::GetItemID();
 		float cur_hover_opacity = 0.0f;
 		for (int i = 0; i < hovered_items_dict.size(); i++)
 		{
-			if (hovered_items_dict[i].first == cur_ID)
+			if (std::get<0>(hovered_items_dict[i]) == cur_ID)
 			{
+				cur_hover_opacity = std::get<1>(hovered_items_dict[i]); //this line has to be here rather than inside the else because it breaks otherwise??
 				was_hovered = true;
-				cur_hover_opacity = hovered_items_dict[i].second;
-				float new_opacity = cur_hover_opacity - (4 * deltaTime);
 				if (*hovered)
 				{
-					hovered_items_dict[i].second = 1.0f;
+					std::get<1>(hovered_items_dict[i]) = 1.0f;
+					std::get<2>(hovered_items_dict[i]) = g.Time;
 				}
-				else if (new_opacity > 0.0f)
+				else 
 				{
-					hovered_items_dict[i].second = new_opacity;
-				}
-				else
-				{
-					std::erase_if(hovered_items_dict, [cur_ID](std::pair<int, float> x) {
-						if (x.first == cur_ID)
-							return true;
+					if (std::get<2>(hovered_items_dict[i]) < g.Time - 0.25f)
+					{
+						std::erase_if(hovered_items_dict, [cur_ID](std::tuple<int, float, double> x) {
+							if (std::get<0>(x) == cur_ID)
+								return true;
+							else
+								return false;
+						});
+					}
+					else {
+						float new_opacity = cur_hover_opacity - (4 * deltaTime);
+						if (new_opacity > 0.0f)
+						{
+							std::get<1>(hovered_items_dict[i]) = new_opacity;
+						}
 						else
-							return false;
-					});
+						{
+							std::erase_if(hovered_items_dict, [cur_ID](std::tuple<int, float, double> x) {
+								if (std::get<0>(x) == cur_ID)
+									return true;
+								else
+									return false;
+							});
+						}
+					}
 				}
 				break;
 			}
@@ -1482,7 +1499,7 @@ bool ImGuiFullscreen::MenuButtonFrame(
 		{
 			if (!was_hovered)
 			{
-				hovered_items_dict.push_back(std::pair<int, float>(cur_ID, 1.0f));
+				hovered_items_dict.push_back(std::tuple<int, float, double>(cur_ID, 1.0f, g.Time));
 			}
 		}
 		if (std::strcmp(window->Name, "settings_parent") == 0)
