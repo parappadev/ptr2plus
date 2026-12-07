@@ -2664,8 +2664,8 @@ void FullscreenUI::DrawSettingsWindow(MainWindowType menu_type)
 			TinyString::from_format("settings_page_{}", static_cast<u32>(s_settings_page)).c_str(),
 			ImVec4(UIBackgroundColor.x, UIBackgroundColor.y, UIBackgroundColor.z, content_bg_alpha), 0.0f,
 			ImVec2(ImGuiFullscreen::LAYOUT_MENU_WINDOW_X_PADDING, 0.0f)))*/
-	if (BeginFullscreenWindow(ImVec2(content_pos.x + folder_padding.x * 0.5f, content_pos.y + 1.0f), ImVec2(content_size.x - folder_padding.x * 1.0f, content_size.y + 1.0f), "settings_parent",
-				ImVec4(UIBackgroundColor.x, UIBackgroundColor.y, UIBackgroundColor.z, 0.0f)))
+	if (BeginFullscreenWindow(ImVec2(content_pos.x + folder_padding.x, content_pos.y /*+ 1.0f*/), ImVec2(content_size.x - folder_padding.x * 2.0f, content_size.y /*+ 1.0f*/), "settings_parent",
+			ImVec4(UIBackgroundColor.x, UIBackgroundColor.y, UIBackgroundColor.z, 0.0f), LayoutScale(222.0f)))
 	{
 		ResetFocusHere();
 
@@ -2772,37 +2772,16 @@ void FullscreenUI::DrawSettingsWindow(MainWindowType menu_type)
 		ImDrawList* dl = ImGui::GetWindowDrawList();
 		if (WantsToCloseMenu())
 			ReturnToPreviousWindow();
-	//tab
 
-		ImVec2 tab_pos(heading_pos.x, heading_pos.y);
-		ImVec2 tab_size(heading_text_size.x + heading_text_padding_x * 2 + (style.FrameBorderSize + style.FramePadding.x) * 8, heading_size.y + navbar_size.y);
-		
-		//filled area is drawn later to overlap folder
-		
-		//bevel
-		int vert_start_idx = dl->VtxBuffer.Size;
-		
-		dl->AddRect(GameBounds(tab_pos + ImVec2(bevel_thickness / 2 + 0.4, bevel_thickness / 2 + 0.4)),
-			GameBounds(tab_pos + tab_size - ImVec2(bevel_thickness / 2, bevel_thickness / 2)),
-			IM_COL32(UIPrimaryColor.x * 255, UIPrimaryColor.y * 255, UIPrimaryColor.z * 255, 255),
-			LayoutScale(22.0f), bevel_thickness, ImDrawFlags_StrokeCenter, true, oldLayoutScale(111.0f), oldLayoutScale(2.0f));
-		int vert_end_idx = dl->VtxBuffer.Size;
 
-		//bevel gradient
-		ImVec4 grad = CalcGradientStartEnd(tab_size, LayoutScale(80.0f));
-		ImVec2 grad_start = tab_pos + ImVec2(grad.x, grad.y);
-		ImVec2 grad_end = tab_pos + ImVec2(grad.z, grad.w);
-		
-		ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, vert_start_idx, vert_end_idx,
-			GameBounds(grad_start),
-			GameBounds(grad_end),
-			IM_COL32(folder_highlight_col.x * 255, folder_highlight_col.y * 255, folder_highlight_col.z * 255, 255),
-			IM_COL32(folder_shadow_col.x * 255, folder_shadow_col.y * 255, folder_shadow_col.z * 255, 255));
-
-	//outer folder area
 		ImVec2 rect_pos(navbar_pos.x, navbar_pos.y);
 		ImVec2 rect_size(navbar_size.x, navbar_size.y * 2 + content_size.y);
 		ImVec4 rect_col(folder_col);
+
+		ImVec2 tab_pos(GameBounds(ImVec2(heading_pos.x, heading_pos.y)));
+		ImVec2 tab_size(heading_text_size.x + heading_text_padding_x * 2 + (style.FrameBorderSize + style.FramePadding.x) * 8, heading_size.y + navbar_size.y);
+
+	//outer folder area
 
 		//filled area
 		dl->AddRectFilled(GameBounds(rect_pos),
@@ -2811,12 +2790,15 @@ void FullscreenUI::DrawSettingsWindow(MainWindowType menu_type)
 			LayoutScale(30.0f), 0, true, oldLayoutScale(111.0f), oldLayoutScale(2.0f));
 
 		//bevel
-		vert_start_idx = dl->VtxBuffer.Size;
-		dl->AddRect(GameBounds(rect_pos + ImVec2(bevel_thickness / 2, bevel_thickness / 2)),
-			GameBounds(rect_pos + rect_size - ImVec2(bevel_thickness / 2, bevel_thickness / 2)),
+		int vert_start_idx = dl->VtxBuffer.Size;
+		dl->AddRect(GameBounds(rect_pos),
+			GameBounds(rect_pos + rect_size),
 			IM_COL32(UIPrimaryColor.x * 255, UIPrimaryColor.y * 255, UIPrimaryColor.z * 255, 255),
-			LayoutScale(22.0f), bevel_thickness, ImDrawFlags_StrokeCenter, true, oldLayoutScale(111.0f), oldLayoutScale(2.0f));
-		vert_end_idx = dl->VtxBuffer.Size;
+			LayoutScale(30.0f), bevel_thickness * 2, ImDrawFlags_RoundRight | ImDrawFlags_RoundBottomLeft, true, oldLayoutScale(111.0f), oldLayoutScale(2.0f));
+		int vert_end_idx = dl->VtxBuffer.Size;
+
+		ImDrawVert* vert_start = dl->VtxBuffer.Data + vert_start_idx;
+		ImDrawVert* vert_end = dl->VtxBuffer.Data + vert_end_idx;
 
 		//bevel gradient
 		ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, vert_start_idx, vert_end_idx,
@@ -2824,29 +2806,89 @@ void FullscreenUI::DrawSettingsWindow(MainWindowType menu_type)
 			GameBounds(ImVec2(rect_pos.x + rect_size.x * 0.9f, rect_pos.y + rect_size.y)),
 			IM_COL32(folder_highlight_col.x * 255, folder_highlight_col.y * 255, folder_highlight_col.z * 255, 255),
 			IM_COL32(folder_shadow_col.x * 255, folder_shadow_col.y * 255, folder_shadow_col.z * 255, 255));
+
+		//change alpha on every other vert for fade
+		for (ImDrawVert* vert = vert_start + 1; vert < vert_end; vert += 2)
+		{
+			vert->col = vert->col & ~(0xFF << IM_COL32_A_SHIFT);
+		}
+
+		/*for (ImDrawVert* vert = vert_start; vert < vert_end; vert++)
+		{
+			if (vert->pos.y < tab_pos.y + tab_size.y && vert->pos.x < tab_pos.x + tab_size.x)
+				vert->col = vert->col & ~(0xFF << IM_COL32_A_SHIFT);
+		}*/
 		
-		//tab filled area (drawn now to overlap and look connected to folder)
-		dl->AddRectFilled(GameBounds(tab_pos + ImVec2(bevel_thickness, bevel_thickness)),
-			GameBounds(tab_pos + tab_size - ImVec2(bevel_thickness, bevel_thickness)),
+		//tab filled area
+		dl->AddRectFilled(tab_pos,
+			ImVec2(tab_pos.x + tab_size.x, rect_pos.y + rect_size.y),
 			IM_COL32(UIPrimaryColor.x * 255, UIPrimaryColor.y * 255, UIPrimaryColor.z * 255, 255),
-			LayoutScale(18.0f), 0, true, oldLayoutScale(111.0f), oldLayoutScale(2.0f));
+			LayoutScale(30.0f), 0, true, oldLayoutScale(111.0f), oldLayoutScale(2.0f));
 		
+		
+
+		//bevel
+		vert_start_idx = dl->VtxBuffer.Size;
+
+		dl->AddRect(tab_pos,
+			ImVec2(tab_pos.x + tab_size.x, rect_pos.y + rect_size.y),
+			IM_COL32(UIPrimaryColor.x * 255, UIPrimaryColor.y * 255, UIPrimaryColor.z * 255, 255),
+			LayoutScale(30.0f), bevel_thickness * 2, 0, true, oldLayoutScale(111.0f), oldLayoutScale(2.0f));
+		vert_end_idx = dl->VtxBuffer.Size;
+
+		vert_start = dl->VtxBuffer.Data + vert_start_idx;
+		vert_end = dl->VtxBuffer.Data + vert_end_idx;
+
+		//bevel gradient
+		ImVec4 grad = CalcGradientStartEnd(tab_size, LayoutScale(80.0f));
+		ImVec2 grad_start = tab_pos + ImVec2(grad.x, grad.y);
+		ImVec2 grad_end = tab_pos + ImVec2(grad.z, grad.w);
+
+		ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, vert_start_idx, vert_end_idx,
+			grad_start,
+			grad_end,
+			IM_COL32(folder_highlight_col.x * 255, folder_highlight_col.y * 255, folder_highlight_col.z * 255, 255),
+			IM_COL32(UIPrimaryColor.x * 255, UIPrimaryColor.y * 255, UIPrimaryColor.z * 255, 255));
+
+		//change alpha on every other vert for fade
+		for (ImDrawVert* vert = vert_start + 1; vert < vert_end; vert += 2)
+		{
+			vert->col = vert->col & ~(0xFF << IM_COL32_A_SHIFT);
+		}
+
+		for (ImDrawVert* vert = vert_start; vert < vert_end; vert++)
+		{
+			if (vert->pos.y > tab_pos.y + tab_size.y / 3)
+				vert->col = vert->col & ~(0xFF << IM_COL32_A_SHIFT);
+		}
+
+		dl->AddRectFilled(GameBounds(rect_pos + ImVec2(bevel_thickness * 2, bevel_thickness * 2)),
+			GameBounds(rect_pos + tab_size - ImVec2(0.0f,0.0f)),
+			IM_COL32(rect_col.x * 255, rect_col.y * 255, rect_col.z * 255, 255),
+			0, 0, false, oldLayoutScale(111.0f), oldLayoutScale(2.0f));
+	
 
 	//inner content area
 		rect_pos = ImVec2(content_pos.x, content_pos.y);
 		rect_size = ImVec2(content_size.x, content_size.y);
 		rect_col = ImVec4(inner_content_col);
 
+		bevel_thickness = LayoutScale(10.0f);
+		//area
+		dl->AddRectFilled(GameBounds(rect_pos),
+			GameBounds(rect_pos + rect_size),
+			IM_COL32(rect_col.x * 255, rect_col.y * 255, rect_col.z * 255, 255),
+			LayoutScale(22.0f), 0, false, oldLayoutScale(111.0f), oldLayoutScale(2.0f));
+
 		vert_start_idx = dl->VtxBuffer.Size;
 		//folder_highlight_col = HEX_TO_IMVEC4(0xAB4A0B, 0xFF);
 		//folder_shadow_col = HEX_TO_IMVEC4(0xFF7E10, 0xFF);
-		bevel_thickness = LayoutScale(10.0f);
-
+		bevel_thickness = LayoutScale(8.0f);
 		//bevel
-		dl->AddRect(GameBounds(rect_pos + ImVec2(bevel_thickness / 6, 0.0f)),
-			GameBounds(rect_pos + rect_size - ImVec2(bevel_thickness * 1/6, 0.0f)),
+		dl->AddRect(GameBounds(rect_pos - ImVec2(bevel_thickness / 2, bevel_thickness / 2)),
+			GameBounds(rect_pos + rect_size + ImVec2(bevel_thickness / 2, bevel_thickness / 2)),
 			IM_COL32(UIPrimaryColor.x * 255, UIPrimaryColor.y * 255, UIPrimaryColor.z * 255, 255),
-			LayoutScale(22.0f), bevel_thickness, ImDrawFlags_StrokeCenter, true, oldLayoutScale(111.0f), oldLayoutScale(2.0f));
+			LayoutScale(30.0f), bevel_thickness, ImDrawFlags_StrokeCenter, false, oldLayoutScale(111.0f), oldLayoutScale(2.0f));
 		vert_end_idx = dl->VtxBuffer.Size;
 
 		//bevel gradient
@@ -2860,11 +2902,40 @@ void FullscreenUI::DrawSettingsWindow(MainWindowType menu_type)
 			IM_COL32(folder_shadow_col.x * 255, folder_shadow_col.y * 255, folder_shadow_col.z * 255, 255),
 			IM_COL32(folder_highlight_col.x * 255, folder_highlight_col.y * 255, folder_highlight_col.z * 255, 255));
 
-		//area
-		dl->AddRectFilled(GameBounds(rect_pos),
+		vert_start = dl->VtxBuffer.Data + vert_start_idx;
+		vert_end = dl->VtxBuffer.Data + vert_end_idx;
+		//change alpha on every other vert for fade
+		for (ImDrawVert* vert = vert_start; vert < vert_end; vert += 2)
+		{
+			vert->col = vert->col & ~(0xFF << IM_COL32_A_SHIFT);
+		}
+
+		//bevel shadow
+		vert_start_idx = dl->VtxBuffer.Size;
+		dl->AddRect(GameBounds(rect_pos),
 			GameBounds(rect_pos + rect_size),
-			IM_COL32(rect_col.x * 255, rect_col.y * 255, rect_col.z * 255, 255),
-			LayoutScale(30.0f), 0, true, oldLayoutScale(111.0f), oldLayoutScale(2.0f));
+			IM_COL32(UIPrimaryColor.x * 255, UIPrimaryColor.y * 255, UIPrimaryColor.z * 255, 255),
+			LayoutScale(22.0f), bevel_thickness / 2, ImDrawFlags_StrokeCenter, false, oldLayoutScale(111.0f), oldLayoutScale(2.0f));
+		vert_end_idx = dl->VtxBuffer.Size;
+
+		//gradient
+		grad = CalcGradientStartEnd(rect_size, LayoutScale(80.0f));
+		grad_start = rect_pos + ImVec2(grad.x, grad.y);
+		grad_end = rect_pos + ImVec2(grad.z, grad.w);
+
+		ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, vert_start_idx, vert_end_idx,
+			GameBounds(grad_start),
+			GameBounds(grad_end),
+			IM_COL32(folder_shadow_col.x * 255, folder_shadow_col.y * 255, folder_shadow_col.z * 255, 255),
+			IM_COL32(folder_highlight_col.x * 255, folder_highlight_col.y * 255, folder_highlight_col.z * 255, 255));
+
+		vert_start = dl->VtxBuffer.Data + vert_start_idx;
+		vert_end = dl->VtxBuffer.Data + vert_end_idx;
+		//change alpha on every other vert for fade
+		for (ImDrawVert* vert = vert_start + 1; vert < vert_end; vert += 2)
+		{
+			vert->col = vert->col & ~(0xFF << IM_COL32_A_SHIFT);
+		}
 
 
 		/*

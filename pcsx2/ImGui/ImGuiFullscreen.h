@@ -79,6 +79,7 @@ namespace ImGuiFullscreen
 
 	static __fi ImVec2 GameBounds(const ImVec2& v) { return ImVec2(v.x + g_layout_padding_left, v.y + g_layout_padding_top); }
 	static __fi float oldLayoutScale(float v) { return g_layout_scale * v; }
+	static __fi ImVec2 oldLayoutScale(const ImVec2& v) { return ImVec2(v.x * g_layout_scale, v.y * g_layout_scale); }
 	static __fi float LayoutScale(float v) { return ImCeil(g_layout_scale * v); }
 	static __fi ImVec2 LayoutScale(const ImVec2& v) { return ImVec2(ImCeil(v.x * g_layout_scale), ImCeil(v.y * g_layout_scale)); }
 	static __fi ImVec2 LayoutScale(float x, float y) { return ImVec2(ImCeil(x * g_layout_scale), ImCeil(y * g_layout_scale)); }
@@ -212,7 +213,7 @@ namespace ImGuiFullscreen
 	void RenderTextClippedWithShadow(const ImVec2& pos_min, const ImVec2& pos_max, const char* text, const char* text_end = nullptr,
 		const ImVec2* text_size_if_known = nullptr, const ImVec2& align = ImVec2(0.0f, 0.0f), const ImRect* clip_rect = nullptr);
 	void BeginMenuButtons(u32 num_items = 0, float y_align = 0.0f, float x_padding = LAYOUT_MENU_BUTTON_X_PADDING,
-						  float y_padding = LAYOUT_MENU_BUTTON_Y_PADDING, float item_height = LAYOUT_MENU_BUTTON_HEIGHT, bool y_centered = false, ImVec2 spacing = ImVec2(0.0f,6.0f), float pauseLogo_height = 0.0f);
+						  float y_padding = LAYOUT_MENU_BUTTON_Y_PADDING, float item_height = LAYOUT_MENU_BUTTON_HEIGHT, bool y_centered = false, ImVec2 spacing = ImVec2(0.0f,9.0f), float pauseLogo_height = 0.0f);
 	void EndMenuButtons();
 	void GetMenuButtonFrameBounds(float height, ImVec2* pos, ImVec2* size);
 	bool MenuButtonFrame(const char* str_id, bool enabled, float height, bool* visible, bool* hovered, ImVec2* min, ImVec2* max,
