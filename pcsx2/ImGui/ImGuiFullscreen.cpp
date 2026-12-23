@@ -2540,7 +2540,8 @@ bool ImGuiFullscreen::NavButton(const char* title, bool is_active, bool enabled 
 
 	bb.Min += style.FramePadding;
 	bb.Max -= style.FramePadding;
-
+	ImU32 col = IM_COL32(130, 57, 9, 255);
+	ImGui::PushStyleColor(ImGuiCol_TextDisabled, col);
 	ImGui::PushStyleColor(
 		ImGuiCol_Text, ImGui::GetColorU32(enabled ? (is_active ? ImGuiCol_Text : ImGuiCol_TextDisabled) : ImGuiCol_ButtonHovered));
 
@@ -2548,6 +2549,7 @@ bool ImGuiFullscreen::NavButton(const char* title, bool is_active, bool enabled 
 	RenderTextClippedWithShadow(bb.Min, bb.Max, title, nullptr, nullptr, ImVec2(0.0f, 0.0f), &bb);
 	ImGui::PopFont();
 
+	ImGui::PopStyleColor();
 	ImGui::PopStyleColor();
 
 	return pressed;
