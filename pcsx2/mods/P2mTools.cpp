@@ -10,6 +10,7 @@
 #include "PTR2Common.h"
 #include <common/StringUtil.h>
 #include <pcsx2/mods/ActiveMods.h>
+#include <pcsx2/mods/P2M.h>
 #include <pcsx2/mods/PriorityList.h>
 #include <pcsx2/Host.h>
 #include <pcsx2/VMManager.h>
@@ -20,54 +21,6 @@ bool IsP2M(const char* filename);
 
 bool files_to_delete;
 std::string g_loading = "";
-#pragma pack(push, 1)
-
-//backwards compatiblity - not enabled
-struct p2m_header_v1 //v1, v2
-{
-	char p2m_magic[4];
-	u16 version;
-	u16 file_count;
-	char reserved[8]; 
-	u32 meta_offset; 
-	u32 meta_size;
-	u32 path_offset;
-	u32 path_size;
-	u32 type_offset;
-	u32 type_size;
-	u32 size_offset;
-	u32 size_size;
-	u32 body_offset;
-	u32 body_size;
-	char reserved2[8]; 
-};
-
-struct p2m_header //v3, v4
-{
-	char p2m_magic[4];
-	u16 version;
-	char reserved[2];
-	u32 file_count;
-	u32 tex_file_count;
-	u32 meta_offset;
-	u32 meta_size;
-	u32 path_offset;
-	u32 path_size;
-	u32 type_offset;
-	u32 type_size;
-	u32 size_offset;
-	u32 size_size;
-	u32 body_offset;
-	u32 body_size;
-	u32 tex_path_offset;
-	u32 tex_path_size;
-	u32 tex_size_offset;
-	u32 tex_size_size;
-	u32 tex_body_offset;
-	u32 tex_body_size;
-};
-
-#pragma pack(pop)
 
 struct STDAT_DAT
 {
@@ -104,34 +57,12 @@ FILE_STR EXT00 - EXT09 wp2
 
 */
 
-static_assert(sizeof(p2m_header_v1) == 64, "p2m_header_v1 struct not packed to 64 bytes");
-static_assert(sizeof(p2m_header) == 0x50, "p2m_header_v3 struct not packed to 0x50 bytes");
+
 static_assert(sizeof(sceCdlFILE) == 0x24, "sceCdlFILE struct not packed to 0x24 bytes");
 static_assert(sizeof(FILE_STR) == 0x2C, "FILE_STR struct not packed to 0x2C bytes");
 static_assert(sizeof(STDAT_DAT) == 0xD0, "STDAT_DAT struct not packed to 0xD0 bytes");
 static_assert(sizeof(olm_struct) == 0x38, "olm_struct struct not packed to 0x38 bytes");
 
-enum ModType : u16
-{
-	isoFile = 0,
-	intAsset = 1,
-	//pcsx2Tex = 2
-};
-struct mod_file
-{
-	std::string path;
-	ModType type;
-	u32 size;
-	u32 pos;
-	bool tmp;
-};
-
-struct tex_file
-{
-	std::string path;
-	u32 size;
-	u32 pos;
-};
 
 bool copyStream(FILE* from, FILE* to, int size)
 {
@@ -198,11 +129,6 @@ static std::string GetInstalledModFilePath(std::string modname, std::string path
 	std::replace(path.begin(), path.end(), '\\', FS_OSPATH_SEPARATOR_CHARACTER);
 	std::string mod_file = Path::Combine(Path::StripExtension(mod_dir), path);
 	return mod_file;
-}
-
-std::string GetP2MPathFromModName(std::string modname)
-{
-	return Path::Combine(EmuFolders::PTR2InstalledMods, modname);
 }
 
 bool LoadTexFiles(std::string modname)
@@ -299,218 +225,7 @@ bool PriorityPush(std::string modname, bool dontLoadTex)
 	return true;
 }
 
-//unused, left as a POC - see comments in parseP2MHeader
-void parseP2Mv1(p2m_header_v1& hd_v1, p2m_header& hd)
-{
-	hd.p2m_magic[0] = 0x50;
-	hd.p2m_magic[1] = 0x32;
-	hd.p2m_magic[2] = 0x4D;
-	hd.p2m_magic[3] = 0x11;
-	hd.version = hd_v1.version;
-	hd.reserved[0] = 0;
-	hd.reserved[1] = 0;
-	hd.file_count = hd_v1.file_count;
-	hd.tex_file_count = 0;
-	hd.meta_offset = hd_v1.meta_offset;
-	hd.meta_size = hd_v1.meta_size;
-	hd.path_offset = hd_v1.path_offset;
-	hd.path_size = hd_v1.path_size;
-	hd.type_offset = hd_v1.type_offset;
-	hd.type_size = hd_v1.type_size;
-	hd.size_offset = hd_v1.size_offset;
-	hd.size_size = hd_v1.size_size;
-	hd.body_offset = hd_v1.body_offset;
-	hd.body_size = hd_v1.body_size;
-	hd.tex_path_offset = 0;
-	hd.tex_path_size = 0;
-	hd.tex_size_offset = 0;
-	hd.tex_size_size = 0;
-	hd.tex_body_offset = 0;
-	hd.tex_body_size = 0;
-	return;
-}
-bool parseP2MHeader(FILE* stream, p2m_header& hd)
-{
-	//make sure at beginning of file
-	std::fseek(stream, 0, SEEK_SET);
 
-	u32 p2m_magic;
-	std::fread(&p2m_magic, 4, 1, stream);
-	if (p2m_magic != 290271824)
-	{ //its not a p2m file!!!
-		Host::AddKeyedOSDMessage("bad_p2m_warning", "Invalid P2M file.", Host::OSD_WARNING_DURATION);
-		return false;
-	}
-	u16 p2m_version;
-	std::fread(&p2m_version, 2, 1, stream);
-
-	if (p2m_version < 4) //backwards compatibility
-	{
-		Host::AddKeyedOSDMessage("bad_p2m_warning", "Unsupported P2M version. Please use a v4 P2M.", Host::OSD_WARNING_DURATION);
-		return false;
-
-		//p2m v3 and below stored strings as null terminated instead of length prefixed, which resulted
-		//in much worse performance on reads. Unsupported for this reason.
-
-		//p2m v1, v2 have a bug where all file.type are put down as 0
-		//a workaround could be made with manually reading the file extensions from the path
-		//however v1,v2 are indev p2m versions so supporting these isnt necessary
-		
-		//commented out below is how v1,v2 would be parsed if the bug didnt exist
-		//left as a proof of concept for how we will deal with backwards compatibility in the future
-		/*
-		p2m_header_v1 hd_v1;
-		std::fseek(stream, 0, SEEK_SET);
-		std::fread(&hd_v1, sizeof(p2m_header_v1), 1, stream);
-		parseP2Mv1(hd_v1, hd);
-		*/
-	}
-	else if (p2m_version > 4) //FUTURE! FUUTUUURE! FUUUUTUUUURE!
-	{
-		Host::AddKeyedOSDMessage("bad_p2m_warning", "Unsupported P2M version - too new. Consider updating, or use a v4 P2M.", Host::OSD_WARNING_DURATION);
-		return false;
-	}
-	else
-	{
-		std::fseek(stream, 0, SEEK_SET);
-		std::fread(&hd, sizeof(p2m_header), 1, stream);
-	}
-	return true;
-}
-
-mod_file GetP2MFile(FILE* stream, p2m_header& hd, int index)
-{
-	mod_file file;
-
-	//read
-	int off = 0; //ftell(stream);
-	u8 len;
-	for (int i = 0; i < index; i++)
-	{
-		std::fseek(stream, hd.path_offset + off, SEEK_SET);
-		std::fread(&len, sizeof(len), 1, stream);
-		off += len + 1;
-	}
-	std::fseek(stream, hd.path_offset + off, SEEK_SET);
-	std::fread(&len, sizeof(len), 1, stream);
-	std::string path(len, '\0');
-	std::fread(&path[0], 1, len, stream);
-
-	file.path = path;
-
-	//read type
-	std::fseek(stream, hd.type_offset + (sizeof(u16) * index), SEEK_SET);
-	ModType type;
-	std::fread(&type, sizeof(u16), 1, stream);
-	file.type = type;
-
-	//read size/pos
-	std::fseek(stream, hd.size_offset + ((sizeof(u32) * 2) * index), SEEK_SET);
-	u32 size;
-	u32 pos;
-	std::fread(&size, sizeof(u32), 1, stream);
-	std::fread(&pos, sizeof(u32), 1, stream);
-	file.size = size;
-	file.pos = pos;
-
-	file.tmp = false;
-
-	return file;
-}
-std::vector<mod_file> GetP2MFiles(FILE* stream, p2m_header& hd)
-{
-	
-	std::vector<mod_file> files;
-	if (!parseP2MHeader(stream, hd))
-		return files;
-
-	for (int i = 0; i < hd.file_count; i++)
-	{
-		mod_file file = GetP2MFile(stream, hd, i);
-		files.push_back(file);
-	}
-	return files;
-}
-std::vector<mod_file> GetP2MFiles(FILE* stream, std::string modpath)
-{
-	const auto fp = FileSystem::OpenManagedCFile(modpath.c_str(), "rb");
-	p2m_header hd;
-	return GetP2MFiles(stream, hd);
-}
-std::vector<mod_file> GetP2MFiles(std::string modpath)
-{
-	const auto fp = FileSystem::OpenManagedCFile(modpath.c_str(), "rb");
-	p2m_header hd;
-	return GetP2MFiles(fp.get(), hd);
-}
-std::vector<mod_file> GetP2MFilesByModName(std::string modname)
-{
-	std::string filename = GetP2MPathFromModName(modname);
-	return GetP2MFiles(filename);
-}
-
-mod_file GetP2MFile(FILE* stream, p2m_header& hd, std::string path)
-{
-	std::fseek(stream, hd.path_offset, SEEK_SET);
-
-	int i = 0;
-	u8 len;
-	for (i; i < hd.file_count; i++)
-	{
-		std::fread(&len, sizeof(len), 1, stream);
-		std::string found_path(len, '\0');
-		std::fread(&found_path[0], 1, len, stream);
-		if (StringUtil::compareNoCase(found_path, path)) break;
-	}
-
-	return GetP2MFile(stream, hd, i);
-}
-
-// mod_file GetP2MFileByEntry(std::pair<std::string, std::string> entry)
-// {
-// 	std::string filename = GetP2MPathFromModName(entry.second);
-// 	const auto fp = FileSystem::OpenManagedCFile(filename.c_str(), "rb");
-// 	p2m_header hd;
-// 	parseP2MHeader(fp.get(), hd);
-// 	return GetP2MFile(fp.get(), hd, entry.first);
-// }
-
-std::vector<tex_file> GetP2MTexFiles(FILE* stream, p2m_header& hd)
-{
-	std::vector<tex_file> tex_files;
-
-	for (int i = 0; i < hd.tex_file_count; i++)
-	{
-		tex_file tex_file;
-		//read
-		int off = 0; //ftell(stream);
-		u8 len;
-		for (int i2 = 0; i2 < i; i2++)
-		{
-			std::fseek(stream, hd.tex_path_offset + off, SEEK_SET);
-			std::fread(&len, sizeof(len), 1, stream);
-			off += len + 1;
-		}
-		std::fseek(stream, hd.tex_path_offset + off, SEEK_SET);
-		std::fread(&len, sizeof(len), 1, stream);
-		std::string path(len, '\0');
-		std::fread(&path[0], 1, len, stream);
-
-		tex_file.path = path;
-
-		//read size/pos
-		std::fseek(stream, hd.tex_size_offset + (8 * i), SEEK_SET);
-		u32 size;
-		u32 pos;
-		std::fread(&size, sizeof(u32), 1, stream);
-		std::fread(&pos, sizeof(u32), 1, stream);
-		tex_file.size = size;
-		tex_file.pos = pos;
-
-		tex_files.push_back(tex_file);
-	}
-	return tex_files;
-}
 
 //UNUSED
 /*
@@ -558,13 +273,13 @@ bool refreshPriorityList()
 	return true;
 }
 
-bool ExtractTexFilesFromP2M(FILE* stream, std::string modname, std::vector<tex_file> tex_files)
+bool ExtractTexFilesFromP2M(FILE* stream, std::string modname, std::vector<P2M::tex_file> tex_files)
 {
 	//copy texture files from the p2m
 	std::string destination_folder = GetTexUnloadDirectory(modname);
 	FileSystem::EnsureDirectoryExists(destination_folder.c_str(), true);
 
-	for (tex_file file : tex_files)
+	for (P2M::tex_file file : tex_files)
 	{
 		std::fseek(stream, file.pos, SEEK_SET);
 
@@ -580,10 +295,10 @@ bool ExtractTexFilesFromP2M(FILE* stream, std::string modname, std::vector<tex_f
 }
 bool ExtractTexFilesFromP2M(std::string modname)
 {
-	std::string filename = GetP2MPathFromModName(modname);
+	std::string filename = P2M::GetP2MPathFromModName(modname);
 	const auto fp = FileSystem::OpenManagedCFile(filename.c_str(), "rb");
-	p2m_header hd;
-	std::vector<tex_file> tex_files = GetP2MTexFiles(fp.get(), hd);
+	P2M::p2m_header hd;
+	std::vector<P2M::tex_file> tex_files = GetP2MTexFiles(fp.get(), hd);
 
 	return ExtractTexFilesFromP2M(fp.get(), modname, tex_files);
 }
@@ -594,7 +309,7 @@ bool ExtractTexFilesFromP2M(std::string modname)
 /// <param name="stream"></param>
 /// <param name="file"></param>
 /// <returns></returns>
-bool CopyModFileFromP2M(FILE* stream, mod_file file, std::string modname, bool enabled)
+bool CopyModFileFromP2M(FILE* stream, P2M::mod_file file, std::string modname, bool enabled)
 {
 	std::string real_path;
 	real_path = GetInstalledModFilePath(modname, file.path);
@@ -642,10 +357,10 @@ bool installMod(std::string file_path)
 
 	const auto fp = FileSystem::OpenManagedCFile(p2m_dest_path.c_str(), "rb");
 
-	p2m_header hd;
+	P2M::p2m_header hd;
 
 	//get files of mod
-	std::vector<mod_file> files = GetP2MFiles(fp.get(), hd);
+	std::vector<P2M::mod_file> files = P2M::GetP2MFiles(fp.get(), hd);
 	if (files.empty())
 	{
 		g_loading = "";
@@ -653,7 +368,7 @@ bool installMod(std::string file_path)
 	}
 		
 	/// extract mod files
-	for (mod_file file : files)
+	for (P2M::mod_file file : files)
 	{
 		//extract file to install folder at mods/[modname]
 		if (!CopyModFileFromP2M(fp.get(), file, mod, false))
@@ -668,7 +383,7 @@ bool installMod(std::string file_path)
 	if (hd.tex_file_count > 0)
 	{
 		//apply tex files
-		std::vector<tex_file> tex_files = GetP2MTexFiles(fp.get(), hd);
+		std::vector<P2M::tex_file> tex_files = GetP2MTexFiles(fp.get(), hd);
 
 		//load tex files
 		ExtractTexFilesFromP2M(fp.get(), mod, tex_files);
@@ -746,8 +461,8 @@ bool RefreshMods()
 	for (int i = mod_count - 1; i > -1; i--) //iterate lowest priority first
 	{
 		std::string modname = priorities[i];
-		std::vector<mod_file> files = GetP2MFilesByModName(modname);
-		for (mod_file file : files)
+		std::vector<P2M::mod_file> files = P2M::GetP2MFilesByModName(modname);
+		for (P2M::mod_file file : files)
 		{
 			entries.insert_or_assign(file.path, modname);
 		}
@@ -792,7 +507,7 @@ bool IsP2M(const char* filename)
 		return false;
 	}
 
-	p2m_header hd;
+	P2M::p2m_header hd;
 
 	if (!parseP2MHeader(fp.get(), hd))
 		return false;
@@ -817,7 +532,7 @@ bool IsP2M(const char* filename, std::string& title, std::string& author, std::s
 
 	char p2m_magic[4] = {0x50, 0x32, 0x4D, 0x11};
 
-	p2m_header hd;
+	P2M::p2m_header hd;
 
 	if (!parseP2MHeader(fp.get(), hd))
 		return false;
@@ -896,8 +611,8 @@ bool SaveStateBase::activeModsFreeze()
 		for (int i = mod_count - 1; i > -1; i--) //iterate lowest priority first
 		{
 			std::string modname = priorities[i];
-			std::vector<mod_file> files = GetP2MFilesByModName(modname);
-			for (mod_file file : files)
+			std::vector<P2M::mod_file> files = P2M::GetP2MFilesByModName(modname);
+			for (P2M::mod_file file : files)
 			{
 				entries.insert_or_assign(file.path, modname);
 				//entries.push_back(entry);

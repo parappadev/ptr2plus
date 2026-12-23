@@ -371,6 +371,7 @@
     <ClCompile Include="LayeredSettingsInterface.cpp" />
     <ClCompile Include="mods\ActiveMods.cpp" />
     <ClCompile Include="mods\EmuPatches.cpp" />
+    <ClCompile Include="mods\P2M.cpp" />
     <ClCompile Include="mods\P2mTools.cpp" />
     <ClCompile Include="mods\PriorityList.cpp" />
     <ClCompile Include="PINE.cpp" />
@@ -823,6 +824,7 @@
     <ClInclude Include="LayeredSettingsInterface.h" />
     <ClInclude Include="mods\ActiveMods.h" />
     <ClInclude Include="mods\EmuPatches.h" />
+    <ClInclude Include="mods\P2M.h" />
     <ClInclude Include="mods\P2mTools.h" />
     <ClInclude Include="mods\PriorityList.h" />
     <ClInclude Include="mods\PTR2Common.h" />
