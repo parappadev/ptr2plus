@@ -35,6 +35,7 @@
 #if !defined(S_ISREG) && defined(S_IFMT) && defined(S_IFREG)
 #define S_ISREG(m) (((m) & S_IFMT) == S_IFREG)
 #endif
+#include <mods/P2M.h>
 #if !defined(S_ISDIR) && defined(S_IFMT) && defined(S_IFDIR)
 #define S_ISDIR(m) (((m) & S_IFMT) == S_IFDIR)
 #endif
@@ -261,12 +262,8 @@ namespace R3000A
 			}
 		}
 
-		static int open(IOManFile** file, const std::string& full_path, s32 flags, u16 mode)
+		static int open(IOManFile** file, const std::string& file_path, s32 flags, u16 mode)
 		{
-			const std::string path(full_path.substr(full_path.find(':') + 1));
-			std::string file_path(ioman::host_path(path, false));
-			//Console.WriteLn(Color_Yellow, "[PTR2PLUS-IOPBIOS] Opening " + file_path);
-			
 			int native_flags = O_BINARY; // necessary in Windows.
 
 			switch (flags & IOP_O_RDWR)
@@ -342,6 +339,150 @@ namespace R3000A
 		virtual int write(void* buf, u32 count)
 		{
 			return translate_error(static_cast<int>(::write(fd, buf, count)));
+		}
+	};
+
+	//ptr2plus
+	//p2mfile is a class that mimicks HostFile but instead of reading files directly from the host pc
+	//we read that file from the p2m archive file - so we dont need to extract files (of mod type iso( out of the p2m anymore!
+	class P2MFile : public IOManFile
+	{
+	public:
+		int fd;
+		int p2moffset; //offset in the p2m the mod file is at
+		int filesize; //size of the mod file, not the p2m file size
+
+		P2MFile(int hostfd, int offset, int size)
+		{
+			fd = hostfd;
+			p2moffset = offset;
+			filesize = size;
+		}
+
+		virtual ~P2MFile() = default;
+
+		static __fi int translate_error(int err)
+		{
+			if (err >= 0)
+				return err;
+
+			switch (err)
+			{
+				case -ENOENT:
+					return -IOP_ENOENT;
+				case -EACCES:
+					return -IOP_EACCES;
+				case -EISDIR:
+					return -IOP_EISDIR;
+				case -EIO:
+				default:
+					return -IOP_EIO;
+			}
+		}
+
+		static int open(IOManFile** file, const std::string& native_path, const std::string& mod, s32 flags, u16 mode)
+		{
+			std::string file_path = P2M::GetP2MPathFromModName(mod);
+
+			int native_flags = O_BINARY; // necessary in Windows.
+
+			switch (flags & IOP_O_RDWR)
+			{
+				case IOP_O_RDONLY:
+					native_flags |= O_RDONLY;
+					break;
+				case IOP_O_WRONLY:
+					native_flags |= O_WRONLY;
+					break;
+				case IOP_O_RDWR:
+					native_flags |= O_RDWR;
+					break;
+			}
+
+			if (flags & IOP_O_APPEND)
+				native_flags |= O_APPEND;
+			if (flags & IOP_O_CREAT)
+				native_flags |= O_CREAT;
+			if (flags & IOP_O_TRUNC)
+				native_flags |= O_TRUNC;
+
+#ifdef _WIN32
+			const int native_mode = _S_IREAD | _S_IWRITE;
+#else
+			const int native_mode = S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH;
+#endif
+
+			const int hostfd = FileSystem::OpenFDFile(file_path.c_str(), native_flags, native_mode);
+			if (hostfd < 0)
+				return translate_error(hostfd);
+
+			const auto fp = FileSystem::OpenManagedCFile(file_path.c_str(), "rb");
+			if (!fp)
+				return false;
+			P2M::p2m_header hd;
+
+			P2M::mod_file p2m_file = P2M::GetP2MFile(fp.get(), hd, native_path);
+			if (p2m_file.type != P2M::ModType::isoFile)
+				return -IOP_EIO;
+
+			*file = new P2MFile(hostfd, p2m_file.pos, p2m_file.size);
+			if (!*file)
+				return -IOP_ENOMEM;
+
+			int err = static_cast<int>(::lseek(hostfd, p2m_file.pos, SEEK_SET));
+			if (err < 0)
+				return translate_error(err);
+			return 0;
+		}
+
+		virtual void close()
+		{
+			::close(fd);
+			delete this;
+		}
+
+		virtual int lseek(s32 offset, s32 whence)
+		{
+			int err;
+
+			switch (whence)
+			{
+				//adjusted lseek functionality to keep the game thinking it is accessing a file
+				//when in actuality we are accessing a portion of data from the p2m file
+				case IOP_SEEK_SET:
+					err = static_cast<int>(::lseek(fd, p2moffset + offset, SEEK_SET));
+					if (err >= 0)
+						err -= p2moffset;
+					break;
+				case IOP_SEEK_CUR:
+					err = static_cast<int>(::lseek(fd, offset, SEEK_CUR));
+					if (err >= 0)
+						err -= p2moffset;
+					break;
+				case IOP_SEEK_END: //ptr2 only calls this with offset = 0 to get the filesize
+					err = static_cast<int>(::lseek(fd, p2moffset + filesize + offset, SEEK_SET));
+					if (err >= 0)
+						err -= p2moffset;
+					break;
+				default:
+					return -IOP_EIO;
+			}
+
+			return translate_error(err);
+		}
+
+		//technically if the game reads past the file size, it will get bad data since the EOF is not actually the end in the p2m
+		//but after reading cdctrl.c from the decomp i dont think the game does this - it might in XTR mayyybe?
+		//so im not gonna handle this edge case - not sure how i would anyway		
+		virtual int read(void* buf, u32 count) /* Flawfinder: ignore */
+		{
+			return translate_error(static_cast<int>(::read(fd, buf, count)));
+		}
+
+		virtual int write(void* buf, u32 count) //unused in ptr2 (only called in unused vram dump functions
+		{
+			return -IOP_EIO;
+			//return translate_error(static_cast<int>(::write(fd, buf, count)));
 		}
 	};
 
@@ -548,23 +689,6 @@ namespace R3000A
 			// For now it just supports relative folders from the location of the elf
 			std::string native_path(Path::Canonicalize(path));
 			std::string new_path;
-			std::string mod;
-			if (ActiveMods::GetMod(native_path, mod))
-			{
-				std::string mod_dir = std::string(Path::StripExtension(Path::Combine(EmuFolders::PTR2InstalledMods, mod)));
-				std::string mod_file_path = Path::Combine(mod_dir, native_path);
-				Console.WriteLn(Color_Green, "[PTR2PLUS] Intercepted ISO File I/O: " + native_path);
-				Console.WriteLn(Color_Green, "[PTR2PLUS] File exists in mod: " + mod);
-				Console.WriteLn(Color_Green, "[PTR2PLUS] Using mod file instead: " + mod_file_path);
-
-				if (FileSystem::FileExists(mod_file_path.c_str()))
-				{
-					new_path = mod_file_path;
-					return new_path;
-				}
-				else
-					Console.WriteLn(Color_Red, "[PTR2PLUS] ERROR file doesn't exist! Defaulting to game file.");
-			}
 			if (!hostRoot.empty() && native_path.starts_with(hostRoot))
 				new_path = std::move(native_path);
 			else if (!hostRoot.empty()) // relative paths
@@ -607,11 +731,11 @@ namespace R3000A
 		int open_HLE()
 		{
 			IOManFile* file = NULL;
-			const std::string path = clean_path(Ra0);
+			const std::string full_path = clean_path(Ra0);
 			s32 flags = a1;
 			u16 mode = a2;
 
-			if (is_host(path))
+			if (is_host(full_path))
 			{
 				if (!freefdcount())
 				{
@@ -619,10 +743,50 @@ namespace R3000A
 					pc = ra;
 					return 1;
 				}
+				//ptr2plus
+				const std::string path(full_path.substr(full_path.find(':') + 1));
+				std::string native_path(Path::Canonicalize(path));
+				std::string mod;
+				if (ActiveMods::GetMod(native_path, mod))
+				{
+					Console.WriteLn(Color_Green, "[PTR2PLUS] Intercepted ISO File I/O: " + native_path);
+					Console.WriteLn(Color_Green, "[PTR2PLUS] File exists in mod: " + mod);
+					//const std::string file_path(ioman::host_path(path, false));
+					int err = P2MFile::open(&file, native_path, mod, flags, mode);
 
-				int err = HostFile::open(&file, path, flags, mode);
-				//Console.WriteLn(Color_Green, "[PTR2PLUS-IOPBIOS] Opening file: " + path);
-				
+					if (err != 0 || !file)
+					{
+						if (file) // ??????
+							file->close();
+						Console.WriteLn(Color_Red, "[PTR2PLUS] ERROR Failed to open P2MFile: " + err);
+						Console.WriteLn(Color_Red, "[PTR2PLUS] Defaulting back to original file.");
+						
+					}
+					else
+					{
+						v0 = allocfd(file);
+						if ((s32)v0 < 0)
+							file->close();
+						else
+						{
+							fileHandle handle;
+							handle.fd_index = v0 - firstfd;
+							handle.flags = flags;
+							handle.full_path = path;
+							handle.mode = mode;
+							handles.push_back(handle);
+						}
+
+						IOManFile* fd = getfd<IOManFile>(v0);
+
+						pc = ra;
+						return 1;
+					}
+				}
+
+				const std::string file_path(ioman::host_path(path, false));
+				//Console.WriteLn(Color_Yellow, "[PTR2PLUS-IOPBIOS] Opening " + file_path);
+				int err = HostFile::open(&file, file_path, flags, mode);				
 
 				if (err != 0 || !file)
 				{
@@ -772,6 +936,7 @@ namespace R3000A
 			return _dread_HLE(true);
 		}
 
+		//not used by ptr2
 		int _getStat_HLE(bool iomanx)
 		{
 			const std::string path = clean_path(Ra0);

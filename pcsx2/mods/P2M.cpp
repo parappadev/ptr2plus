@@ -123,10 +123,51 @@ namespace P2M
 		file.size = size;
 		file.pos = pos;
 
-		file.tmp = false;
+		return file;
+	}
+	mod_file GetP2MFile(FILE* stream, p2m_header& hd, std::string path)
+	{
+		mod_file file;
+		if (!parseP2MHeader(stream, hd))
+			return file;
+
+		std::fseek(stream, hd.path_offset, SEEK_SET);
+
+		int i = 0;
+		u8 len;
+		bool found = false;
+		for (i; i < hd.file_count; i++)
+		{
+			std::fread(&len, sizeof(len), 1, stream);
+			std::string found_path(len, '\0');
+			std::fread(&found_path[0], 1, len, stream);
+			if (StringUtil::compareNoCase(found_path, path))
+				found = true;
+				break;
+		}
+		if (!found)
+			return file;
+
+		file.path = path;
+
+		//read type
+		std::fseek(stream, hd.type_offset + (sizeof(u16) * i), SEEK_SET);
+		ModType type;
+		std::fread(&type, sizeof(u16), 1, stream);
+		file.type = type;
+
+		//read size/pos
+		std::fseek(stream, hd.size_offset + ((sizeof(u32) * 2) * i), SEEK_SET);
+		u32 size;
+		u32 pos;
+		std::fread(&size, sizeof(u32), 1, stream);
+		std::fread(&pos, sizeof(u32), 1, stream);
+		file.size = size;
+		file.pos = pos;
 
 		return file;
 	}
+
 	std::vector<mod_file> GetP2MFiles(FILE* stream, p2m_header& hd)
 	{
 
@@ -143,7 +184,6 @@ namespace P2M
 	}
 	std::vector<mod_file> GetP2MFiles(FILE* stream, std::string modpath)
 	{
-		const auto fp = FileSystem::OpenManagedCFile(modpath.c_str(), "rb");
 		p2m_header hd;
 		return GetP2MFiles(stream, hd);
 	}
@@ -157,24 +197,6 @@ namespace P2M
 	{
 		std::string filename = GetP2MPathFromModName(modname);
 		return GetP2MFiles(filename);
-	}
-
-	mod_file GetP2MFile(FILE* stream, p2m_header& hd, std::string path)
-	{
-		std::fseek(stream, hd.path_offset, SEEK_SET);
-
-		int i = 0;
-		u8 len;
-		for (i; i < hd.file_count; i++)
-		{
-			std::fread(&len, sizeof(len), 1, stream);
-			std::string found_path(len, '\0');
-			std::fread(&found_path[0], 1, len, stream);
-			if (StringUtil::compareNoCase(found_path, path))
-				break;
-		}
-
-		return GetP2MFile(stream, hd, i);
 	}
 
 	// mod_file GetP2MFileByEntry(std::pair<std::string, std::string> entry)

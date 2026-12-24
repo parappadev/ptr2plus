@@ -63,7 +63,6 @@ namespace P2M
 		ModType type;
 		u32 size;
 		u32 pos;
-		bool tmp;
 	};
 
 	struct tex_file
