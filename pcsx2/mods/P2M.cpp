@@ -142,8 +142,10 @@ namespace P2M
 			std::string found_path(len, '\0');
 			std::fread(&found_path[0], 1, len, stream);
 			if (StringUtil::compareNoCase(found_path, path))
+			{
 				found = true;
 				break;
+			}
 		}
 		if (!found)
 			return file;
