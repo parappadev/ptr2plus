@@ -16,6 +16,7 @@
 #include <pcsx2/DebugTools/MipsAssembler.h>
 
 #include <chrono>
+#include "P2M.h"
 
 extern void iBranchTest(u32 newpc);
 
@@ -222,26 +223,54 @@ void PrHookManager::INT_Loader()
 		//replace path with modded file if active mod
 		std::string mod;
 		std::string final_path;
+		FileSystem::ManagedCFilePtr fp;
+		int fp_file_size;
+		bool mod_file_found = false;
 		if (ActiveMods::GetMod(host_path, mod))
 		{
-			std::string mod_dir = std::string(Path::StripExtension(Path::Combine(EmuFolders::PTR2InstalledMods, mod)));
-			final_path = Path::Combine(mod_dir, host_path);
+			std::string file_path = P2M::GetP2MPathFromModName(mod);
 
+			fp = FileSystem::OpenManagedCFile(file_path.c_str(), "rb");
+			if (fp)
+			{
+				P2M::p2m_header hd;
+				P2M::mod_file p2m_file = P2M::GetP2MFile(fp.get(), hd, host_path);
+				if (p2m_file.type == P2M::ModType::intAsset)
+				{
+					fp_file_size = p2m_file.size;
+					std::fseek(fp.get(), p2m_file.pos + g_total_copied, SEEK_SET);
+					mod_file_found = true;
 #if defined(PCSX2_DEVBUILD)
-			Console.WriteLn(Color_Cyan, "[PTR2PLUS] INT_Loader: Using " + name + " from " + mod + " instead.");
+					Console.WriteLn(Color_Cyan, "[PTR2PLUS] INT_Loader: Using " + name + " from " + mod + " instead.");
 #endif
+				}
+				else
+				{
+#if defined(PCSX2_DEVBUILD)
+					Console.WriteLn(Color_Red, "[PTR2PLUS] INT_Loader: Failed to load asset from " + mod);
+					Console.WriteLn(Color_Red, "[PTR2PLUS] INT_Loader: Defaulting back to vanilla game file.");
+#endif
+				}
+			}
+			else
+			{
+#if defined(PCSX2_DEVBUILD)
+				Console.WriteLn(Color_Red, "[PTR2PLUS] INT_Loader: Failed to open " + mod + " P2M file.");
+				Console.WriteLn(Color_Red, "[PTR2PLUS] INT_Loader: Defaulting back to vanilla game file.");
+#endif
+			}
 		}
-		else
+		if (!mod_file_found)
 		{
 			final_path = Path::Combine(EmuFolders::PTR2, host_path);
+			std::replace(final_path.begin(), final_path.end(), '\\', FS_OSPATH_SEPARATOR_CHARACTER);
+
+			fp = FileSystem::OpenManagedCFile(final_path.c_str(), "rb");
+			fp_file_size = FileSystem::GetPathFileSize(final_path.c_str());
+			std::fseek(fp.get(), g_total_copied, SEEK_SET);
 		}
 
-		std::replace(final_path.begin(), final_path.end(), '\\', FS_OSPATH_SEPARATOR_CHARACTER);
 		// Write bytes from file to memory
-		const auto fp = FileSystem::OpenManagedCFile(final_path.c_str(), "rb");
-		int fp_file_size = FileSystem::GetPathFileSize(final_path.c_str());
-		std::fseek(fp.get(), g_total_copied, SEEK_SET);
-		
 		const int buf_size = 4096;
 		u8 buf3[buf_size];
 
