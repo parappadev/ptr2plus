@@ -30,6 +30,8 @@
 #include <unordered_set>
 #include <tuple>
 #include <thread>
+#include <mods/PriorityList.h>
+#include <mods/P2M.h>
 
 // this is a #define instead of a variable to avoid warnings from non-literal format strings
 #define TEXTURE_FILENAME_FORMAT_STRING "%" PRIx64 "-%08x"
@@ -104,10 +106,14 @@ namespace GSTextureReplacements
 {
 	struct ReplacementFile
 	{
-		std::string path; ///< Path to archive or file
+		std::string path; ///< Path to archive or file or p2m
 		s64 archive_idx;  ///< If archive, index into archive, otherwise -1
+		s64 p2m_pos; //if p2m, position in p2m, otherwise -1
+		std::string p2m_tex_path; //if p2m, the actual tex file path, otherwise ""
 		bool IsArchive() const { return archive_idx >= 0; }
+		bool IsP2M() const { return p2m_pos >= 0; }
 	};
+
 	static TextureName CreateTextureName(const GSTextureCache::HashCacheKey& hash, u32 miplevel);
 	static GSTextureCache::HashCacheKey HashCacheKeyFromTextureName(const TextureName& tn);
 	static std::optional<TextureName> ParseReplacementName(const char* filename);
@@ -380,12 +386,12 @@ static bool GetWrongCasePath(std::string* output, const char* dir, std::string_v
 	return false;
 }
 
-static void AddReplacementTexture(TextureName key, const char* filename, std::string path, s64 archive_idx = -1)
+static void AddReplacementTexture(TextureName key, const char* filename, std::string path, s64 archive_idx = -1, s64 p2m_pos = -1, std::string p2m_tex_path = "")
 {
 	using namespace GSTextureReplacements;
 
 	DbgCon.WriteLn("Found %ux%u replacement '%s'", key.Width(), key.Height(), filename);
-	s_replacement_texture_filenames.emplace(key, ReplacementFile { std::move(path), archive_idx });
+	s_replacement_texture_filenames.emplace(key, ReplacementFile{std::move(path), archive_idx, p2m_pos, p2m_tex_path});
 
 	// zero out the CLUT hash, because we need this for checking if there's any replacements with this hash when using paltex
 	key.CLUTHash = 0;
@@ -410,6 +416,34 @@ void GSTextureReplacements::ReloadReplacementMap()
 	// can't replace bios textures.
 	if (s_current_serial.empty() || !GSConfig.LoadTextureReplacements)
 		return;
+
+	//Add textures used by active mods (ptr2plus
+	std::vector<std::string> mods = PriorityList::Get();
+
+	for (std::string mod : mods)
+	{
+		std::string file_path = P2M::GetP2MPathFromModName(mod);
+		const auto fp = FileSystem::OpenManagedCFile(file_path.c_str(), "rb");
+		if (!fp)
+			continue; //todo error print
+		P2M::p2m_header hd;
+
+		FILE* stream = fp.get();
+		P2M::parseP2MHeader(stream, hd);
+		if (hd.tex_file_count == 0)
+			continue;
+		
+		std::vector<P2M::tex_file> texs = P2M::GetP2MTexFiles(stream, hd);
+
+		s64 archive_idx = -1;
+		for (P2M::tex_file tex : texs)
+		{
+			if (!GetLoader(tex.path))
+				continue;
+			if (std::optional<TextureName> name = ParseReplacementName(tex.path.c_str()))
+				AddReplacementTexture(*name, tex.path.c_str(), file_path, -1, tex.pos, tex.path);
+		}
+	}
 
 	const std::string texture_dir = GetGameTextureDirectory();
 	const std::string replacement_dir(Path::Combine(texture_dir, TEXTURE_REPLACEMENT_SUBDIRECTORY_NAME));
@@ -709,6 +743,20 @@ std::optional<GSTextureReplacements::ReplacementTexture> GSTextureReplacements::
 		if (!loader(memfile, stat.name, &rtex, only_base_image))
 		{
 			Console.Warning("Failed to load replacement texture %s", stat.name);
+			return std::nullopt;
+		}
+	}
+	if (file.IsP2M())
+	{
+		ReplacementTextureLoader loader = GetLoader(file.p2m_tex_path);
+		if (!loader)
+			return std::nullopt;
+		FileSystem::ManagedCFilePtr fp = FileSystem::OpenManagedCFile(file.path.c_str(), "rb");
+		CFile cfile(fp.get());
+		cfile.Seek(file.p2m_pos);
+		if (!loader(cfile, file.path.c_str(), &rtex, only_base_image))
+		{
+			Console.Warning("Failed to load replacement texture %s", file.path.c_str());
 			return std::nullopt;
 		}
 	}
