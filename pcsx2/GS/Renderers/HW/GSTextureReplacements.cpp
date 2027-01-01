@@ -417,34 +417,6 @@ void GSTextureReplacements::ReloadReplacementMap()
 	if (s_current_serial.empty() || !GSConfig.LoadTextureReplacements)
 		return;
 
-	//Add textures used by active mods (ptr2plus
-	std::vector<std::string> mods = PriorityList::Get();
-
-	for (std::string mod : mods)
-	{
-		std::string file_path = P2M::GetP2MPathFromModName(mod);
-		const auto fp = FileSystem::OpenManagedCFile(file_path.c_str(), "rb");
-		if (!fp)
-			continue; //todo error print
-		P2M::p2m_header hd;
-
-		FILE* stream = fp.get();
-		P2M::parseP2MHeader(stream, hd);
-		if (hd.tex_file_count == 0)
-			continue;
-		
-		std::vector<P2M::tex_file> texs = P2M::GetP2MTexFiles(stream, hd);
-
-		s64 archive_idx = -1;
-		for (P2M::tex_file tex : texs)
-		{
-			if (!GetLoader(tex.path))
-				continue;
-			if (std::optional<TextureName> name = ParseReplacementName(tex.path.c_str()))
-				AddReplacementTexture(*name, tex.path.c_str(), file_path, -1, tex.pos, tex.path);
-		}
-	}
-
 	const std::string texture_dir = GetGameTextureDirectory();
 	const std::string replacement_dir(Path::Combine(texture_dir, TEXTURE_REPLACEMENT_SUBDIRECTORY_NAME));
 	const std::string replacement_zip_name = s_current_serial + ".zip";
@@ -511,6 +483,33 @@ void GSTextureReplacements::ReloadReplacementMap()
 		// parse the name if it's valid
 		if (std::optional<TextureName> name = ParseReplacementName(filename))
 			AddReplacementTexture(*name, filename, std::move(fd.FileName));
+	}
+
+	//Add textures used by active mods (ptr2plus
+	std::vector<std::string> mods = PriorityList::Get();
+
+	for (std::string mod : mods)
+	{
+		std::string file_path = P2M::GetP2MPathFromModName(mod);
+		const auto fp = FileSystem::OpenManagedCFile(file_path.c_str(), "rb");
+		if (!fp)
+			continue; //todo error print
+		P2M::p2m_header hd;
+
+		FILE* stream = fp.get();
+		P2M::parseP2MHeader(stream, hd);
+		if (hd.tex_file_count == 0)
+			continue;
+
+		std::vector<P2M::tex_file> texs = P2M::GetP2MTexFiles(stream, hd);
+
+		for (P2M::tex_file tex : texs)
+		{
+			if (!GetLoader(tex.path))
+				continue;
+			if (std::optional<TextureName> name = ParseReplacementName(tex.path.c_str()))
+				AddReplacementTexture(*name, tex.path.c_str(), file_path, -1, tex.pos, tex.path);
+		}
 	}
 
 	if (!s_replacement_texture_filenames.empty())
