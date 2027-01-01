@@ -237,27 +237,77 @@ namespace P2M
 	// 	return GetP2MFile(fp.get(), hd, entry.first);
 	// }
 
+	/// <summary>
+	/// Copies mod file data from P2M to destination file
+	/// </summary>
+	/// <param name="stream"></param>
+	/// <param name="file"></param>
+	/// <returns></returns>
+	//bool CopyModFileFromP2M(FILE* stream, P2M::mod_file file, std::string modname, bool enabled)
+	//{
+	//	std::string real_path;
+	//	real_path = GetInstalledModFilePath(modname, file.path);
+	//
+	//	std::string real_path_folder = std::string(Path::GetDirectory(real_path));
+	//
+	//	std::fseek(stream, file.pos, SEEK_SET);
+	//
+	//	FileSystem::EnsureDirectoryExists(real_path_folder.c_str(), true);
+	//	const auto newfp = FileSystem::OpenManagedCFile(real_path.c_str(), "w+b");
+	//	if (!newfp)
+	//		return false;
+	//	const auto new_stream = newfp.get();
+	//
+	//	return copyStream(stream, new_stream, file.size);
+	//}
+
+	//bool ExtractTexFilesFromP2M(FILE* stream, std::string modname, std::vector<P2M::tex_file> tex_files)
+	//{
+	//	//copy texture files from the p2m
+	//	std::string destination_folder = GetTexUnloadDirectory(modname);
+	//	FileSystem::EnsureDirectoryExists(destination_folder.c_str(), true);
+
+	//	for (P2M::tex_file file : tex_files)
+	//	{
+	//		std::fseek(stream, file.pos, SEEK_SET);
+
+	//		std::string destination_file = Path::Combine(destination_folder, file.path);
+
+	//		const auto newfp = FileSystem::OpenManagedCFile(destination_file.c_str(), "w+b");
+	//		const auto new_stream = newfp.get();
+
+	//		copyStream(stream, new_stream, file.size);
+	//	}
+
+	//	return true;
+	//}
+	//bool ExtractTexFilesFromP2M(std::string modname)
+	//{
+	//	std::string filename = P2M::GetP2MPathFromModName(modname);
+	//	const auto fp = FileSystem::OpenManagedCFile(filename.c_str(), "rb");
+	//	P2M::p2m_header hd;
+	//	std::vector<P2M::tex_file> tex_files = GetP2MTexFiles(fp.get(), hd);
+
+	//	return ExtractTexFilesFromP2M(fp.get(), modname, tex_files);
+	//}
+
 	std::vector<tex_file> GetP2MTexFiles(FILE* stream, p2m_header& hd)
 	{
 		std::vector<tex_file> tex_files;
 
+		int off = 0;
 		for (int i = 0; i < hd.tex_file_count; i++)
 		{
 			tex_file tex_file;
-			//read
-			int off = 0; //ftell(stream);
+
+			//read path
 			u8 len;
-			for (int i2 = 0; i2 < i; i2++)
-			{
-				std::fseek(stream, hd.tex_path_offset + off, SEEK_SET);
-				std::fread(&len, sizeof(len), 1, stream);
-				off += len + 1;
-			}
 			std::fseek(stream, hd.tex_path_offset + off, SEEK_SET);
 			std::fread(&len, sizeof(len), 1, stream);
 			std::string path(len, '\0');
 			std::fread(&path[0], 1, len, stream);
 
+			off += len + 1;
 			tex_file.path = path;
 
 			//read size/pos
