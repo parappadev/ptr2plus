@@ -2226,23 +2226,8 @@ void FullscreenUI::DrawModsPage()
 	SettingsInterface* bsi = GetEditingSettingsInterface();
 
 	BeginMenuButtons();
-	if (MenuButton(FSUI_ICONSTR(ICON_FA_FOLDER_OPEN, "Install Mod From File"), "IDK"))
-	{
-		auto callback = [](const std::string& file_path) {
-			
-			Host::RunOnCPUThread([file_path = file_path]() { installMod(file_path); });
-			//todo: Loading screen on different thread
 
-			//Host::RunOnCPUThread(&VMManager::Internal::UpdateEmuFolders);
-			//s_cover_image_map.clear();
-
-			CloseFileSelector();
-		};
-
-		OpenFileSelector("Install Mod From File", false, std::move(callback), {"*.p2m"}, EmuFolders::DataRoot);
-	}
-
-	MenuHeading("Installed Mods");
+	MenuHeading("Mods");
 
 	//ImGuiFullscreen::ChoiceDialogOptions choices;
 	//choices.emplace_back("Automatic", bios_selection.empty());

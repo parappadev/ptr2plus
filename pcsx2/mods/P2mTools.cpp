@@ -15,6 +15,8 @@
 #include <pcsx2/Host.h>
 #include <pcsx2/VMManager.h>
 #include "common/SettingsInterface.h"
+#include <MTGS.h>
+#include <GS/Renderers/HW/GSTextureReplacements.h>
 using namespace PTR2;
 
 bool IsP2M(const char* filename);
@@ -64,34 +66,34 @@ static_assert(sizeof(STDAT_DAT) == 0xD0, "STDAT_DAT struct not packed to 0xD0 by
 static_assert(sizeof(olm_struct) == 0x38, "olm_struct struct not packed to 0x38 bytes");
 
 
-bool copyStream(FILE* from, FILE* to, int size)
-{
-	//streams must be set up at correct positions
-
-	const int buf_size = 4096;
-	u8 buf[buf_size];
-	int total_copied = buf_size;
-	while (size > total_copied)
-	{
-
-		std::fread(&buf, sizeof(buf[0]), buf_size, from);
-		std::fwrite(&buf, sizeof(buf[0]), buf_size, to);
-		total_copied += buf_size;
-	}
-	std::fread(&buf, size + buf_size - total_copied, 1, from);
-	std::fwrite(&buf, size + buf_size - total_copied, 1, to);
-
-	return true;
-}
-bool readBytes(u32& mem, void* dst, u32 size)
-{
-	if (vtlb_memSafeReadBytes(mem, dst, size))
-	{
-		mem += size;
-		return true;
-	}
-	return false;
-}
+//bool copyStream(FILE* from, FILE* to, int size)
+//{
+//	//streams must be set up at correct positions
+//
+//	const int buf_size = 4096;
+//	u8 buf[buf_size];
+//	int total_copied = buf_size;
+//	while (size > total_copied)
+//	{
+//
+//		std::fread(&buf, sizeof(buf[0]), buf_size, from);
+//		std::fwrite(&buf, sizeof(buf[0]), buf_size, to);
+//		total_copied += buf_size;
+//	}
+//	std::fread(&buf, size + buf_size - total_copied, 1, from);
+//	std::fwrite(&buf, size + buf_size - total_copied, 1, to);
+//
+//	return true;
+//}
+//bool readBytes(u32& mem, void* dst, u32 size)
+//{
+//	if (vtlb_memSafeReadBytes(mem, dst, size))
+//	{
+//		mem += size;
+//		return true;
+//	}
+//	return false;
+//}
 bool toggleTexReplacementSetting(bool new_value)
 {
 	std::string section = "EmuCore/GS";
@@ -111,284 +113,55 @@ bool toggleTexReplacementSetting(bool new_value)
 	return true;
 }
 
-static std::string GetTexReplacementDirectory(std::string modname)
-{
-	int priority;
-	PriorityList::GetPriority(modname, priority);
-	std::string folder_name = std::to_string(priority) + "_" + modname;
-	return Path::Combine(Path::Combine(EmuFolders::Textures, "SCPS_150/replacements"), folder_name);
-}
-static std::string GetTexUnloadDirectory(std::string modname)
-{
-	return Path::Combine(Path::Combine(EmuFolders::PTR2InstalledMods, Path::StripExtension(modname)), "textures/");
-}
-
-static std::string GetInstalledModFilePath(std::string modname, std::string path)
-{
-	std::string mod_dir = Path::Combine(EmuFolders::PTR2InstalledMods, modname);
-	std::replace(path.begin(), path.end(), '\\', FS_OSPATH_SEPARATOR_CHARACTER);
-	std::string mod_file = Path::Combine(Path::StripExtension(mod_dir), path);
-	return mod_file;
-}
-
-bool LoadTexFiles(std::string modname)
-{
-	//if texture replacements setting is off, turn it on
-	toggleTexReplacementSetting(true);
-	
-	std::string source_folder = GetTexUnloadDirectory(modname);
-	std::string destination_folder = GetTexReplacementDirectory(modname);
-
-	if (!FileSystem::DirectoryExists(source_folder.c_str())) //error
-		return false;
-	if (FileSystem::DirectoryExists(destination_folder.c_str())) //already loaded
-		return true;
-
-	//ensure texture replacements game directory exists
-	std::string replacementsPath = Path::Combine(EmuFolders::Textures, "SCPS_150/replacements");
-	FileSystem::EnsureDirectoryExists(replacementsPath.c_str(), true);
-
-	FileSystem::RenamePath(source_folder.c_str(), destination_folder.c_str());
-
-	return true;
-}
-bool UnloadTexFiles(std::string modname)
-{
-	std::string source_folder = GetTexReplacementDirectory(modname);
-	std::string destination_folder = GetTexUnloadDirectory(modname);
-
-	if (!FileSystem::DirectoryExists(source_folder.c_str()))
-		return false; //there were no tex replacements?
-	if (FileSystem::DirectoryExists(destination_folder.c_str())) //already unloaded
-		return true;
-
-	//std::string unloadedPath = Path::Combine(EmuFolders::Textures, "SCPS_150/unloaded");
-	//FileSystem::EnsureDirectoryExists(unloadedPath.c_str(), true);
-	FileSystem::RenamePath(source_folder.c_str(), destination_folder.c_str());
-	//todo error handling
-	
-	//if all textures are unloaded, turn texture replacements off
-	if (FileSystem::DirectoryIsEmpty(Path::Combine(EmuFolders::Textures, "SCPS_150/replacements").c_str()))
-	{
-		toggleTexReplacementSetting(false);
-	}
-
-	return true;
-}
-
 bool PriorityRemove(std::string modname)
 {
 	std::vector<std::string> priorities = PriorityList::Get();
-	for (std::string mod : priorities)
-	{
-		UnloadTexFiles(mod);
-	}
 	PriorityList::Remove(modname);
 	priorities = PriorityList::Get();
-	for (std::string mod : priorities)
-	{
-		LoadTexFiles(mod);
-	}
 	return true;
 }
 bool PriorityAdd(std::string modname, int newIndex)
 {
 	std::vector<std::string> priorities = PriorityList::Get();
-	for (std::string mod : priorities)
-	{
-		UnloadTexFiles(mod);
-	}
 	PriorityList::Add(modname, newIndex);
 	priorities = PriorityList::Get();
-	for (std::string mod : priorities)
-	{
-		LoadTexFiles(mod);
-	}
 	return true;
 }
-bool PriorityPush(std::string modname, bool dontLoadTex)
+bool PriorityPush(std::string modname)
 {
 	std::vector<std::string> priorities = PriorityList::Get();
-	for (std::string mod : priorities)
-	{
-		UnloadTexFiles(mod);
-	}
 	PriorityList::Push(modname);
-	priorities = PriorityList::Get();
-	for (std::string mod : priorities)
-	{
-		if (mod == modname && dontLoadTex)
-			continue;
-		else
-			LoadTexFiles(mod);
-	}
 	return true;
 }
 
-
-
-//UNUSED
-/*
-bool isIntAsset(std::string path)
+void ReloadTextureReplacments()
 {
-	
-	std::string extension = Path::GetExtension(path.data()).data();
-	transform(extension.begin(), extension.end(), extension.begin(), ::toupper);
-	if (extension.find("WP2") == std::string::npos && extension.find("INT") == std::string::npos && extension.find("XTR") == std::string::npos && extension.find("XTR") == std::string::npos)
-		return true;
-	else
-		return false;
-	
+	MTGS::RunOnGSThread([]() {
+		if (VMManager::HasValidVM())
+			GSTextureReplacements::ReloadReplacementMap();
+	});
+
+	//ensure setting is on
+	toggleTexReplacementSetting(true);
 }
-*/
 
 bool StartUpApplyActiveMods()
 {
 	std::vector<std::pair<std::string, std::string>> activeModCache = ActiveMods::GetFromFile();
 	int file_count = activeModCache.size();
 
-	//try and load textures for all mods
-	for (std::string modname : PriorityList::Get())
-		LoadTexFiles(modname);
-
+	ReloadTextureReplacments();
 	return true;
 }
 
-bool isTexLoaded(std::string modname)
-{
-	std::string tex_folder = GetTexReplacementDirectory(modname);
-	std::string destination_folder = GetTexUnloadDirectory(modname);
-
-	return FileSystem::DirectoryExists(tex_folder.c_str());
-}
-
-bool refreshPriorityList()
+bool refreshPriorityList() //ReloadTextureReplacments() should be called after this
 {
 	std::vector<std::string> list = PriorityList::Get();
 	for (std::string mod : list)
 	{
-		if (!ActiveMods::ContainsMod(mod) && !isTexLoaded(mod))
+		if (!ActiveMods::ContainsMod(mod))
 			PriorityRemove(mod);
 	}
-	return true;
-}
-
-bool ExtractTexFilesFromP2M(FILE* stream, std::string modname, std::vector<P2M::tex_file> tex_files)
-{
-	//copy texture files from the p2m
-	std::string destination_folder = GetTexUnloadDirectory(modname);
-	FileSystem::EnsureDirectoryExists(destination_folder.c_str(), true);
-
-	for (P2M::tex_file file : tex_files)
-	{
-		std::fseek(stream, file.pos, SEEK_SET);
-
-		std::string destination_file = Path::Combine(destination_folder, file.path);
-	
-		const auto newfp = FileSystem::OpenManagedCFile(destination_file.c_str(), "w+b");
-		const auto new_stream = newfp.get();
-
-		copyStream(stream, new_stream, file.size);
-	}
-
-	return true;
-}
-bool ExtractTexFilesFromP2M(std::string modname)
-{
-	std::string filename = P2M::GetP2MPathFromModName(modname);
-	const auto fp = FileSystem::OpenManagedCFile(filename.c_str(), "rb");
-	P2M::p2m_header hd;
-	std::vector<P2M::tex_file> tex_files = GetP2MTexFiles(fp.get(), hd);
-
-	return ExtractTexFilesFromP2M(fp.get(), modname, tex_files);
-}
-
-/// <summary>
-/// Copies mod file data from P2M to destination file
-/// </summary>
-/// <param name="stream"></param>
-/// <param name="file"></param>
-/// <returns></returns>
-bool CopyModFileFromP2M(FILE* stream, P2M::mod_file file, std::string modname, bool enabled)
-{
-	std::string real_path;
-	real_path = GetInstalledModFilePath(modname, file.path);
-
-	std::string real_path_folder = std::string(Path::GetDirectory(real_path));
-
-	std::fseek(stream, file.pos, SEEK_SET);
-
-	FileSystem::EnsureDirectoryExists(real_path_folder.c_str(), true);
-	const auto newfp = FileSystem::OpenManagedCFile(real_path.c_str(), "w+b");
-	if (!newfp)
-		return false;
-	const auto new_stream = newfp.get();
-
-	return copyStream(stream, new_stream, file.size);
-}
-
-bool installMod(std::string file_path)
-{
-	if (file_path.length() == 0)
-		return false;
-
-	g_loading = file_path;
-	std::string mod = Path::GetFileName(file_path).data();
-
-	std::string p2m_dest_path = Path::Combine(EmuFolders::PTR2InstalledMods, mod);
-	if (FileSystem::FileExists(p2m_dest_path.c_str()))
-	{
-		if ( IsP2M(file_path.c_str()) )
-		{
-			Host::AddKeyedOSDMessage("bad", "Error: A mod with that name has already been installed.", Host::OSD_WARNING_DURATION);
-		}
-		g_loading = "";
-		return false;
-	}
-	//todo: available space on disk error handle or check
-	
-	//Copy .P2M to installed mods folder
-	if (!FileSystem::CopyFilePath(file_path.c_str(), p2m_dest_path.c_str(), false))
-	{
-		Host::AddKeyedOSDMessage("bad_copy", "Error copying P2M to /mods, does it already exist?", Host::OSD_WARNING_DURATION);
-		g_loading = "";
-		return false;
-	}
-
-	const auto fp = FileSystem::OpenManagedCFile(p2m_dest_path.c_str(), "rb");
-
-	P2M::p2m_header hd;
-
-	//get files of mod
-	std::vector<P2M::mod_file> files = P2M::GetP2MFiles(fp.get(), hd);
-	if (files.empty())
-	{
-		g_loading = "";
-		return false;
-	}
-		
-	/// extract mod files
-	for (P2M::mod_file file : files)
-	{
-		//extract file to install folder at mods/[modname]
-		if (!CopyModFileFromP2M(fp.get(), file, mod, false))
-		{
-			Host::AddKeyedOSDMessage("bad_p2m_extract", "Error extracting file from P2M to /mods, does it already exist?", Host::OSD_WARNING_DURATION);
-			g_loading = "";
-			return false;
-		}
-	}
-
-	//if there are texture replacements
-	if (hd.tex_file_count > 0)
-	{
-		//apply tex files
-		std::vector<P2M::tex_file> tex_files = GetP2MTexFiles(fp.get(), hd);
-
-		//load tex files
-		ExtractTexFilesFromP2M(fp.get(), mod, tex_files);
-	}
-	g_loading = "";
 	return true;
 }
 
@@ -400,37 +173,19 @@ bool toggleMod(std::string filename, bool enable)
 	if (enable)
 	{
 		//get files of mod
-		const auto fp = FileSystem::OpenManagedCFile(filename.c_str(), "rb");
-
-		std::string mod_dir = (std::string)Path::StripExtension(filename);
-		FileSystem::FindResultsArray results;
-		FileSystem::FindFiles(mod_dir.c_str(), "*", FILESYSTEM_FIND_RECURSIVE | FILESYSTEM_FIND_FILES, &results);
+		std::vector<P2M::mod_file> mod_files = P2M::GetP2MFilesByModName(mod);
 		std::vector<std::pair<std::string, std::string>> entries;
-		for (const FILESYSTEM_FIND_DATA& fd : results)
+		for (P2M::mod_file file : mod_files)
 		{
-			if (StringUtil::ContainsSubString(fd.FileName, "textures"))
-			{
-				continue;
-			}
-			
-			std::string rel_path = Path::MakeRelative(fd.FileName, mod_dir);
-
-			std::pair<std::string, std::string> entry(rel_path, mod);
-			//ActiveMods::Add(entry);
+			std::pair<std::string, std::string> entry(file.path, mod);
 			entries.push_back(entry);
 		}
-
+		
 		//add to active mods list
 		ActiveMods::AddMultiple(entries);
 
 		//add to prioritylist
-		PriorityPush(mod, true);
-
-		//if there are texture replacements
-		//if (hd.tex_file_count > 0)
-		//{
-		LoadTexFiles(mod);
-		//}
+		PriorityPush(mod);
 	}
 	else
 	{
@@ -445,6 +200,7 @@ bool toggleMod(std::string filename, bool enable)
 		PriorityRemove(mod);
 	
 	}
+	ReloadTextureReplacments();
 	g_loading = "";
 	return true;
 }
@@ -468,9 +224,10 @@ bool RefreshMods()
 		}
 	}
 
-	//set our new active mod entries and refresh priority list - for ui and textures
+	//set our new active mod entries and refresh priority list - for ui
 	ActiveMods::Set(std::vector<std::pair<std::string, std::string>>(entries.begin(), entries.end()));
 	refreshPriorityList();
+	ReloadTextureReplacments();
 
 	return true;
 }
@@ -493,20 +250,6 @@ bool IsP2M(const char* filename)
 
 	std::string filename_dir = (std::string)Path::StripExtension(filename);
 
-	//e.g if user dumped the p2m in the mods folder when (they shouldn't
-	if (!FileSystem::DirectoryExists(filename_dir.c_str()))
-	{
-		Host::AddKeyedOSDMessage("bad_open", "Error: p2m file already exists: " + std::string(filename), Host::OSD_WARNING_DURATION);
-		return false;
-	}
-
-	//e.g if user dumped the p2m in the mods folder and made an empty folder with the modname (they shouldn't
-	if (FileSystem::DirectoryIsEmpty(filename_dir.c_str()) && !PriorityList::ContainsMod((std::string)Path::GetFileName(filename)))
-	{
-		Host::AddKeyedOSDMessage("bad_open", "Error: invalid install already in " + filename_dir, Host::OSD_WARNING_DURATION);
-		return false;
-	}
-
 	P2M::p2m_header hd;
 
 	if (!parseP2MHeader(fp.get(), hd))
@@ -521,14 +264,6 @@ bool IsP2M(const char* filename, std::string& title, std::string& author, std::s
 		return false;
 
 	std::string filename_dir = (std::string)Path::StripExtension(filename);
-
-	//e.g if user dumped the p2m in the mods folder when (they shouldn't
-	if (!FileSystem::DirectoryExists(filename_dir.c_str())) 
-		return false;
-
-	//e.g if user dumped the p2m in the mods folder and made an empty folder with the modname (they shouldn't
-	if (FileSystem::DirectoryIsEmpty(filename_dir.c_str()) && !PriorityList::ContainsMod((std::string)Path::GetFileName(filename)))
-		return false;
 
 	char p2m_magic[4] = {0x50, 0x32, 0x4D, 0x11};
 
@@ -619,24 +354,9 @@ bool SaveStateBase::activeModsFreeze()
 			}
 		}
 
-		//unload current texs and load new ones
-		//we unload all even if they're still used because its just renaming paths
-		//so not a performance hit for unloading and loading up again
-		for (std::string mod : current_priorities)
-		{
-			UnloadTexFiles(mod);
-		}
 		PriorityList::Save(priorities);
-		for (std::string mod : priorities)
-		{
-			if (!LoadTexFiles(mod))
-			{
-				ExtractTexFilesFromP2M(mod);
-				LoadTexFiles(mod);
-			}
-		}
-
 		ActiveMods::Set(std::vector<std::pair<std::string, std::string>>(entries.begin(), entries.end()));
+		ReloadTextureReplacments();
 
 	}
 	return true;
