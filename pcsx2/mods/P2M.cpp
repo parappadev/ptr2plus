@@ -177,9 +177,36 @@ namespace P2M
 		if (!parseP2MHeader(stream, hd))
 			return files;
 
+		int off = 0;
 		for (int i = 0; i < hd.file_count; i++)
 		{
-			mod_file file = GetP2MFile(stream, hd, i);
+			mod_file file;
+
+			//read path
+			u8 len;
+			std::fseek(stream, hd.path_offset + off, SEEK_SET);
+			std::fread(&len, sizeof(len), 1, stream);
+			std::string path(len, '\0');
+			std::fread(&path[0], 1, len, stream);
+
+			off += len + 1;
+			file.path = path;
+
+			//read type
+			std::fseek(stream, hd.type_offset + (sizeof(u16) * i), SEEK_SET);
+			ModType type;
+			std::fread(&type, sizeof(u16), 1, stream);
+			file.type = type;
+
+			//read size/pos
+			std::fseek(stream, hd.size_offset + ((sizeof(u32) * 2) * i), SEEK_SET);
+			u32 size;
+			u32 pos;
+			std::fread(&size, sizeof(u32), 1, stream);
+			std::fread(&pos, sizeof(u32), 1, stream);
+			file.size = size;
+			file.pos = pos;
+
 			files.push_back(file);
 		}
 		return files;
